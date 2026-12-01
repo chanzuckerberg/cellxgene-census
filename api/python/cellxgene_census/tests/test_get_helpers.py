@@ -1,9 +1,32 @@
+import pathlib
+
 import pytest
 import scipy.sparse
 import tiledbsoma as soma
 
 import cellxgene_census
 from cellxgene_census._experiment import _get_experiment
+
+
+def test_get_experiment_checks_requested_modality(tmp_path: pathlib.Path) -> None:
+    with soma.Collection.create((tmp_path / "census").as_posix()) as root:
+        census_data = root.add_new_collection("census_data")
+        census_data.add_new_collection("homo_sapiens", soma.Experiment)
+        census_data.add_new_collection("callithrix_jacchus", soma.Experiment)
+
+        spatial = root.add_new_collection("census_spatial_sequencing")
+        spatial.add_new_collection("homo_sapiens", soma.Experiment)
+        spatial.add_new_collection("danio_rerio", soma.Experiment)
+
+    with soma.Collection.open((tmp_path / "census").as_posix()) as census:
+        with pytest.raises(ValueError, match="Unknown organism"):
+            _get_experiment(census, "Callithrix jacchus", modality="census_spatial_sequencing")
+
+        with pytest.raises(ValueError, match="Unknown modality"):
+            _get_experiment(census, "Homo sapiens", modality="no_such_modality")
+
+        exp = _get_experiment(census, "Danio rerio", modality="census_spatial_sequencing")
+        assert exp.soma_type == "SOMAExperiment"
 
 
 @pytest.mark.live_corpus
@@ -21,6 +44,9 @@ def test_get_experiment(census: soma.Collection) -> None:
 
     with pytest.raises(ValueError):
         _get_experiment(census, "no such critter")
+
+    with pytest.raises(ValueError):
+        _get_experiment(census, "Callithrix jacchus", modality="census_spatial_sequencing")
 
 
 @pytest.mark.live_corpus

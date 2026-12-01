@@ -51,7 +51,9 @@ def _get_experiment(
     """
     exp_name = _get_experiment_name(organism)
 
-    if exp_name not in census["census_data"]:
+    if modality not in census:
+        raise ValueError(f"Unknown modality {modality} - does not exist")
+    if exp_name not in census[modality]:
         raise ValueError(f"Unknown organism {organism} - does not exist")
     exp = census[modality][exp_name]
     if exp.soma_type != "SOMAExperiment":
