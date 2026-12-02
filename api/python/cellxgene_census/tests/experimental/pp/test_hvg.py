@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 import scanpy as sc
 import tiledbsoma as soma
@@ -13,6 +15,26 @@ from cellxgene_census.experimental.pp import (
     get_highly_variable_genes,
     highly_variable_genes,
 )
+
+
+@pytest.mark.experimental
+def test_hvg_batch_key_column_boundaries(tmp_path: Path) -> None:
+    uri = str(tmp_path / "exp")
+    obs = pa.table({"soma_joinid": [0, 1, 2, 3], "sample": ["A", "A", "AB", "AB"], "lane": ["BC", "BC", "C", "C"]})
+    var = pa.table({"soma_joinid": [0, 1]})
+    counts = pa.table(
+        {"soma_dim_0": [0, 1, 2, 3], "soma_dim_1": [0, 0, 0, 0], "soma_data": pa.array([1] * 4, type=pa.float32())}
+    )
+    with soma.Experiment.create(uri) as exp:
+        exp.add_new_dataframe("obs", schema=obs.schema, domain=[(0, 3)]).write(obs)
+        rna = exp.add_new_collection("ms").add_new_collection("RNA", soma.Measurement)
+        rna.add_new_dataframe("var", schema=var.schema, domain=[(0, 1)]).write(var)
+        rna.add_new_collection("X").add_new_sparse_ndarray("raw", type=pa.float32(), shape=(4, 2)).write(counts)
+
+    with soma.Experiment.open(uri) as exp, exp.axis_query("RNA") as query:
+        result = highly_variable_genes(query, n_top_genes=1, batch_key=["sample", "lane"])
+
+    assert result["highly_variable_nbatches"].max() == 2
 
 
 @pytest.mark.experimental
@@ -99,9 +121,9 @@ def test_hvg_vs_scanpy(
     if isinstance(batch_key, list) or isinstance(batch_key, tuple):
         # ScanPy only accepts a single column for a batch key, so create it and use it
         assert "the_batch_key" not in adata.obs.columns
-        adata.obs["the_batch_key"] = (
-            adata.obs[list(batch_key)].astype(str)[batch_key[0]].str.cat(adata.obs[list(batch_key[1:])])
-        )
+        adata.obs["the_batch_key"] = pd.MultiIndex.from_frame(adata.obs[list(batch_key)].astype(str)).factorize(
+            sort=True
+        )[0]
         kwargs["batch_key"] = "the_batch_key"
 
     try:
