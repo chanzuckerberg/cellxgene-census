@@ -98,17 +98,21 @@ def _get_embedding(
             if measurement_name not in census["census_data"][experiment_name].ms:
                 raise ValueError("Census and embedding mismatch - measurement_name does not exist")
 
-        embedding_shape = (len(obs_soma_joinids), E.shape[1])
-        embedding = np.full(embedding_shape, np.nan, dtype=np.float32, order="C")
+        unique_joinids = pd.unique(obs_soma_joinids)
+        embedding_shape = (len(unique_joinids), E.shape[1])
+        embedding: npt.NDArray[np.float32] = np.full(embedding_shape, np.nan, dtype=np.float32, order="C")
 
-        obs_indexer = soma.IntIndexer(obs_soma_joinids, context=E.context)
-        for tbl in E.read(coords=(obs_soma_joinids,)).tables():
+        obs_indexer = soma.IntIndexer(unique_joinids, context=E.context)
+        for tbl in E.read(coords=(unique_joinids,)).tables():
             obs_idx = obs_indexer.get_indexer(tbl.column("soma_dim_0").to_numpy())
             feat_idx = tbl.column("soma_dim_1").to_numpy()
             emb = tbl.column("soma_data")
 
             indices = obs_idx * E.shape[1] + feat_idx
             np.put(embedding.reshape(-1), indices, emb)
+
+        if len(unique_joinids) != len(obs_soma_joinids):
+            embedding = embedding[obs_indexer.get_indexer(obs_soma_joinids)]
 
     return embedding
 
