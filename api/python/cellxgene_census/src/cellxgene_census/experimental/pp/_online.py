@@ -64,7 +64,7 @@ class MeanVarianceAccumulator:
             _mbomv_sparse_correct_batches(self.n_batches, self.n_samples, self.n, self.u, self.M2)
 
         # compute u, var for each batch
-        batches_u = self.u
+        batches_u = np.where(self.n > 0, self.u, np.nan) if self.nnz_only else self.u
 
         # Note: if N-ddof is less than or equal to 0, we will return Inf - this is consistent
         # with the numpy.var behavior.
@@ -72,7 +72,7 @@ class MeanVarianceAccumulator:
             batches_var = (self.M2.T / np.maximum(0, (self.n_samples - self.ddof))).T
 
         # accum all batches using Chan's
-        all_u, all_M2 = _mbomv_combine_batches(self.n_batches, self.n_samples, self.u, self.M2)
+        all_u, all_M2 = _mbomv_combine_batches(self.n_batches, self.n_samples, batches_u, self.M2)
 
         with np.errstate(divide="ignore"):
             if self.nnz_only:

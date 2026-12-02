@@ -152,7 +152,7 @@ def test_mean_variance_nnz_only(
             masked = ma.masked_array(dense, mask=mask)  # type: ignore[no-untyped-call, var-annotated]
 
             if calc_mean:
-                mean = masked.mean(axis=axis)  # type: ignore[no-untyped-call]
+                mean = masked.mean(axis=axis).filled(np.nan)  # type: ignore[no-untyped-call]
                 assert np.allclose(mean, mean_variance["mean"], atol=1e-5, rtol=1e-1, equal_nan=True)
 
             if calc_variance:
