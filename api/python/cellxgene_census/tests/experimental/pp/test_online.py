@@ -106,6 +106,25 @@ def test_meanvar_nnz_only_batches_fails(matrix: sparse.coo_matrix) -> None:
 
 
 @pytest.mark.experimental
+def test_meanvar_nnz_only_empty_variable() -> None:
+    values = np.array([2.0, 4.0], dtype=np.float32)
+    columns = np.array([0, 0], dtype=np.int64)
+    mean_only = MeanAccumulator(5, 2, nnz_only=True)
+    mean_and_variance = MeanVarianceAccumulator(1, np.array([5], dtype=np.int64), 2, nnz_only=True)
+    mean_only.update(columns, values)
+    mean_and_variance.update(columns, values)
+
+    with np.errstate(invalid="ignore"):
+        expected_mean = mean_only.finalize()
+        batch_mean, _, mean, variance = mean_and_variance.finalize()
+
+    np.testing.assert_allclose(expected_mean, [3.0, np.nan])
+    np.testing.assert_allclose(mean, expected_mean)
+    np.testing.assert_allclose(batch_mean[0], expected_mean)
+    np.testing.assert_allclose(variance, [2.0, np.nan])
+
+
+@pytest.mark.experimental
 @pytest.mark.parametrize("stride", [101, 53])
 @pytest.mark.parametrize("m,n", [(1200, 511), (100001, 57)])
 def test_mean(matrix: sparse.coo_matrix, stride: int) -> None:
