@@ -148,10 +148,9 @@ def predict_obs_metadata(
             experiment = census["census_data"][_get_experiment_name(organism)]
 
         # fetch the desired obs metadata for all of the found neighbors
+        neighbor_ids, neighbor_positions = np.unique(neighbors.neighbor_ids.flatten(), return_inverse=True)
         neighbor_obs = (
-            experiment.obs.read(
-                coords=(neighbors.neighbor_ids.flatten(),), column_names=(["soma_joinid"] + list(column_names))
-            )
+            experiment.obs.read(coords=(neighbor_ids,), column_names=(["soma_joinid"] + list(column_names)))
             .concat()
             .to_pandas()
         ).set_index("soma_joinid")
@@ -159,7 +158,8 @@ def predict_obs_metadata(
         # step through query cells to generate prediction for each column as the plurality value
         # found among its neighbors, with a confidence score based on the simple fraction (for now)
         # TODO: something more intelligent for numeric columns! also use distances, etc.
-        max_joinid = neighbor_obs.index.max()
+        # Use consecutive positions so sparse matrix dimensions depend on the number of neighbors.
+        obs_positions = np.searchsorted(neighbor_ids, neighbor_obs.index.to_numpy(dtype=neighbor_ids.dtype))
         out: dict[str, pd.Series[Any]] = {}
         n_queries, n_neighbors = neighbors.neighbor_ids.shape
         indices = np.broadcast_to(np.arange(n_queries), (n_neighbors, n_queries)).T
@@ -168,16 +168,16 @@ def predict_obs_metadata(
                 np.broadcast_to(1, n_queries * n_neighbors),
                 (
                     indices.flatten(),
-                    neighbors.neighbor_ids.astype(np.int64).flatten(),
+                    neighbor_positions,
                 ),
             ),
-            shape=(n_queries, max_joinid + 1),
+            shape=(n_queries, len(neighbor_ids)),
         )
         for col in column_names:
             col_categorical = neighbor_obs[col].astype("category")
             joinid2category = sparse.coo_matrix(
-                (np.broadcast_to(1, len(neighbor_obs)), (neighbor_obs.index, col_categorical.cat.codes)),
-                shape=(max_joinid + 1, len(col_categorical.cat.categories)),
+                (np.broadcast_to(1, len(neighbor_obs)), (obs_positions, col_categorical.cat.codes)),
+                shape=(len(neighbor_ids), len(col_categorical.cat.categories)),
             )
             counts = g @ joinid2category
             rel_counts = counts / counts.sum(axis=1)

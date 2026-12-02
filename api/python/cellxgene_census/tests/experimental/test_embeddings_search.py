@@ -1,9 +1,14 @@
 import json
+from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import anndata as ad
 import numpy as np
+import pyarrow as pa
 import pytest
+import tiledbsoma as soma
+from scipy import sparse
 
 import cellxgene_census
 from cellxgene_census.experimental import (
@@ -11,6 +16,29 @@ from cellxgene_census.experimental import (
     find_nearest_obs,
     predict_obs_metadata,
 )
+
+
+@pytest.mark.experimental
+def test_predict_obs_metadata_sparse_joinids(tmp_path: Path) -> None:
+    exp_uri = (tmp_path / "exp").as_posix()
+    with soma.Experiment.create(exp_uri) as exp:
+        obs = exp.add_new_dataframe(
+            "obs",
+            schema=pa.schema([("soma_joinid", pa.int64()), ("cell_type", pa.string())]),
+            index_column_names=["soma_joinid"],
+            domain=[(0, 20_000)],
+        )
+        obs.write(pa.table({"soma_joinid": [5, 10_000, 20_000], "cell_type": ["a", "b", "b"]}, schema=obs.schema))
+
+    neighbor_ids = np.array([[20_000, 5], [10_000, 20_000]], dtype=np.int64)
+    neighbors = NeighborObs(np.zeros(neighbor_ids.shape, dtype=np.float32), neighbor_ids)
+    with soma.Experiment.open(exp_uri) as exp, patch.object(sparse, "coo_matrix", wraps=sparse.coo_matrix) as mapping:
+        result = predict_obs_metadata("homo_sapiens", "unused", neighbors, ["cell_type"], exp)
+
+    assert result["cell_type"].tolist() == ["a", "b"]
+    assert result["cell_type_confidence"].tolist() == [0.5, 1.0]
+    # The lookup needs a row per distinct neighbor, independent of the largest ID.
+    assert mapping.call_args.kwargs["shape"] == (3, 2)
 
 
 @pytest.mark.experimental
