@@ -1,15 +1,49 @@
+import json
 from functools import partial
+from pathlib import Path
 
+import numpy as np
+import pyarrow as pa
 import pytest
 import requests_mock as rm
+import tiledbsoma as soma
 
 import cellxgene_census
 from cellxgene_census.experimental import (
+    _embedding,
     get_all_available_embeddings,
     get_all_census_versions_with_embedding,
+    get_embedding,
     get_embedding_metadata_by_name,
 )
 from cellxgene_census.experimental._embedding import CELL_CENSUS_EMBEDDINGS_MANIFEST_URL
+
+
+def test_get_embedding_repeated_joinids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    census_uri = str(tmp_path / "census")
+    with soma.Collection.create(census_uri) as census:
+        experiment = census.add_new_collection("census_data").add_new_collection("homo_sapiens", soma.Experiment)
+        experiment.add_new_collection("ms").add_new_collection("RNA", soma.Measurement)
+    monkeypatch.setattr(_embedding, "open_soma", lambda **_: soma.Collection.open(census_uri))
+    monkeypatch.setattr(_embedding, "get_census_version_directory", lambda: {"test": {}})
+
+    embedding_uri = str(tmp_path / "embedding")
+    with soma.SparseNDArray.create(embedding_uri, type=pa.float32(), shape=(5, 2)) as embedding:
+        embedding.metadata["CxG_embedding_info"] = json.dumps(
+            {"census_version": "test", "experiment_name": "homo_sapiens", "measurement_name": "RNA"}
+        )
+        embedding.write(
+            pa.table(
+                {
+                    "soma_dim_0": pa.array([1, 1, 4, 4], type=pa.int64()),
+                    "soma_dim_1": pa.array([0, 1, 0, 1], type=pa.int64()),
+                    "soma_data": pa.array([1.0, 2.0, 3.0, 4.0], type=pa.float32()),
+                }
+            )
+        )
+
+    result = get_embedding("test", embedding_uri, np.array([4, 3, 1, 4, 3], dtype=np.int64))
+    np.testing.assert_array_equal(result, [[3, 4], [np.nan, np.nan], [1, 2], [3, 4], [np.nan, np.nan]])
 
 
 def test_get_embedding_metadata_by_name(requests_mock: rm.Mocker) -> None:
