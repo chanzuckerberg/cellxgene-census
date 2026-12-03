@@ -90,13 +90,12 @@ def _get_embedding(
         elif resolved_census_version != census_directory.get(embedding_metadata["census_version"], None):
             raise ValueError("Census and embedding mismatch - census_version not equal")
 
-        with open_soma(census_version=census_version, context=context) as census:
-            experiment_name = embedding_metadata["experiment_name"]
-            if experiment_name not in census["census_data"]:
-                raise ValueError("Census and embedding mismatch - experiment_name does not exist")
-            measurement_name = embedding_metadata["measurement_name"]
-            if measurement_name not in census["census_data"][experiment_name].ms:
-                raise ValueError("Census and embedding mismatch - measurement_name does not exist")
+        experiment_name = embedding_metadata["experiment_name"]
+        if experiment_name not in census["census_data"]:
+            raise ValueError("Census and embedding mismatch - experiment_name does not exist")
+        measurement_name = embedding_metadata["measurement_name"]
+        if measurement_name not in census["census_data"][experiment_name].ms:
+            raise ValueError("Census and embedding mismatch - measurement_name does not exist")
 
         embedding_shape = (len(obs_soma_joinids), E.shape[1])
         embedding = np.full(embedding_shape, np.nan, dtype=np.float32, order="C")
